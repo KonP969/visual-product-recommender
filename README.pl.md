@@ -142,14 +142,39 @@ uzasadnienia. Dzięki temu generowanie tekstu nie opóźnia samego wyszukiwania.
 
 ## Uruchomienie
 
-Wymaga Node.js, Pythona i klucza API do Google AI Studio. Cztery procesy:
+Wymaga **Node.js**, **Pythona 3.12** i klucza API: Google AI Studio (Gemini) albo
+OpenRouter. Python 3.12 jest ważny: `torch==2.3.0` z `python-sidecar/requirements.txt` nie ma
+paczek dla Pythona 3.13+, więc tam `pip install` kończy się błędem.
+
+### Instalacja (raz)
 
 ```bash
-# 1. baza wektorowa
-chroma run --path ./chroma_db --port 8000
+# Python: sidecar CLIP + ChromaDB w jednym środowisku
+cd python-sidecar
+python3.12 -m venv venv              # Windows: py -3.12 -m venv venv
+source venv/bin/activate             # Windows: venv\Scripts\activate
+pip install -r requirements.txt chromadb
+cd ..
+
+# Node: backend i frontend
+cd backend && npm install && cd ..
+cd frontend && npm install && cd ..
+
+# klucz API
+cp backend/.env.example backend/.env # Windows: copy backend\.env.example backend\.env
+```
+
+W `backend/.env` wstaw własny klucz: `GEMINI_API_KEY` albo `OPENROUTER_API_KEY` (gdy oba są
+ustawione, wygrywa OpenRouter).
+
+### Start (cztery terminale; w krokach 1–2 z aktywnym venv)
+
+```bash
+# 1. baza wektorowa (z katalogu głównego repo)
+chroma run --host 127.0.0.1 --path ./chroma_db --port 8000
 
 # 2. model CLIP (pierwsze uruchomienie ładuje model, ~30 s)
-cd python-sidecar && venv\Scripts\activate && uvicorn main:app --port 8001
+cd python-sidecar && uvicorn main:app --port 8001
 
 # 3. backend
 cd backend && npm run dev          # http://localhost:3001
@@ -158,8 +183,22 @@ cd backend && npm run dev          # http://localhost:3001
 cd frontend && npm run dev         # http://localhost:5173
 ```
 
-Skopiuj `backend/.env.example` do `backend/.env` i wstaw własny klucz Gemini. Katalog
-importujesz z panelu administratora w UI (feed produktowy XML).
+`--host 127.0.0.1` jest potrzebne na Linuksie: domyślnie Chroma potrafi słuchać tylko na
+IPv6 i backend pokazuje wtedy `chromadb: false` pod `http://localhost:3001/api/health`.
+
+### Import katalogu
+
+W UI otwórz **Panel administratora** i wklej adres feedu
+`https://www.porta.com.pl/product-feed.xml` albo użyj curl:
+
+```bash
+curl -X POST http://localhost:3001/api/import -H "Content-Type: application/json" \
+  -d '{"feedUrl": "https://www.porta.com.pl/product-feed.xml", "limit": 50}'
+```
+
+`limit` liczy tylko drzwi wewnętrzne (drzwi wejściowe, klamki i ościeżnice są odsiewane,
+zanim limit zadziała). Bez `limit` importujesz cały katalog; na samym CPU to trwa
+(około 1 s na produkt).
 
 Uwagi eksploatacyjne: `CLAUDE.md`.
 
