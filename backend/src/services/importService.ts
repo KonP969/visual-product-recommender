@@ -27,23 +27,24 @@ export interface ImportOptions {
 export async function runImport(source: string, options: ImportOptions = {}): Promise<ImportProgress> {
   console.log(`[IMPORT] Streaming parse: ${source}`)
 
-  const { products: parsed, stoppedEarly } = await parseFeedStreaming(source, {
-    limit: options.limit,
-    onProgress: options.onParseProgress,
-  })
-
   // Feed miesza z drzwiami wewnętrznymi klamki, wizjery i ościeżnice, a także
   // drzwi wejściowe/techniczne/przesuwne/składane (nie do wnętrza mieszkania).
   // Bez tego odsiewu wchodzą do katalogu jako drzwi (categorizeDoor to
-  // denylista) i wypływają w wynikach wyszukiwania.
-  const products = parsed.filter((p) => isDoorProduct(p.categoryMain))
-  const dropped = parsed.length - products.length
+  // denylista) i wypływają w wynikach wyszukiwania. Filtr działa w parserze,
+  // więc `limit` liczy wyłącznie drzwi — feed producenta zaczyna się od setek
+  // drzwi wejściowych i mały limit dawał wcześniej pusty import.
+  const { products, stoppedEarly, rejected: dropped } = await parseFeedStreaming(source, {
+    limit: options.limit,
+    onProgress: options.onParseProgress,
+    accept: (p) => isDoorProduct(p.categoryMain),
+  })
+  const parsedTotal = products.length + dropped
 
   const feedTotal = stoppedEarly ? null : products.length
 
   console.log(
-    `[IMPORT] Parsed ${parsed.length} products` +
-    (stoppedEarly ? ' (stopped at limit)' : ` (feed total: ${parsed.length})`) +
+    `[IMPORT] Parsed ${parsedTotal} products` +
+    (stoppedEarly ? ' (stopped at limit)' : ` (feed total: ${parsedTotal})`) +
     (dropped > 0 ? ` — odsiano ${dropped} nie-drzwi z feedu` : ''),
   )
 

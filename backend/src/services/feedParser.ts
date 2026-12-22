@@ -13,7 +13,14 @@ export interface FeedProduct {
 }
 
 export interface StreamParseOptions {
+  /** Maksymalna liczba ofert PRZYJĘTYCH przez `accept` (bez `accept`: wszystkich). */
   limit?: number
+  /**
+   * Filtr ofert stosowany w trakcie parsowania. Odrzucone oferty nie trafiają do
+   * wyniku i nie liczą się do `limit` — inaczej feed zaczynający się od setek
+   * nie-drzwi dawałby przy małym limicie pusty import.
+   */
+  accept?: (product: FeedProduct) => boolean
   /** Wywoływane co ~100 znalezionych produktów podczas parsowania */
   onProgress?: (found: number) => void
 }
@@ -56,16 +63,19 @@ function buildProduct(
 /**
  * Strumieniowy parser XML feedu.
  * Zatrzymuje pobieranie po znalezieniu `limit` produktów (wczesne wyjście).
- * Zwraca { products, stoppedEarly } — gdy stoppedEarly=true, feedTotal jest nieznany.
+ * Zwraca { products, stoppedEarly, rejected } — gdy stoppedEarly=true, feedTotal
+ * jest nieznany; `rejected` to liczba ofert odrzuconych przez `accept`.
  */
 export function parseFeedStreaming(
   source: string,
   options: StreamParseOptions = {},
-): Promise<{ products: FeedProduct[]; stoppedEarly: boolean }> {
-  const { limit, onProgress } = options
+): Promise<{ products: FeedProduct[]; stoppedEarly: boolean; rejected: number }> {
+  const { limit, onProgress, accept } = options
 
   return new Promise((resolve, reject) => {
     const products: FeedProduct[] = []
+    let rejected = 0
+    let parsedCount = 0
     let stoppedEarly = false
     let resolved = false
     let destroyStream: (() => void) | null = null
@@ -80,7 +90,7 @@ export function parseFeedStreaming(
       if (resolved) return
       resolved = true
       destroyStream?.()
-      resolve({ products, stoppedEarly })
+      resolve({ products, stoppedEarly, rejected })
     }
 
     // lowercase:true → tagi małymi literami, ale g:title pozostaje g:title
@@ -123,6 +133,10 @@ export function parseFeedStreaming(
     })
 
     saxStream.on('closetag', (name) => {
+      // Po zatrzymaniu SAX potrafi jeszcze dokończyć zbuforowany fragment —
+      // bez tej blokady limit był przekraczany (np. 26 ofert przy limit=20).
+      if (resolved) return
+
       const isProductTag =
         (format === 'ceneo' && name === 'o') ||
         (format === 'rss' && name === 'item') ||
@@ -138,8 +152,10 @@ export function parseFeedStreaming(
 
         if (isProductTag) {
           inProduct = false
-          const product = buildProduct(currentData, format!, String(products.length))
-          if (product) {
+          const product = buildProduct(currentData, format!, String(parsedCount++))
+          if (product && accept && !accept(product)) {
+            rejected++
+          } else if (product) {
             products.push(product)
             // Odpala przy pierwszym produkcie, potem co 10% limitu (min co 1, max co 100)
             const every = limit ? Math.max(1, Math.floor(limit / 10)) : 100

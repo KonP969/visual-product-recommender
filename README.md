@@ -143,14 +143,39 @@ generating text never delays the search itself.
 
 ## Running it
 
-Needs Node.js, Python and a Google AI Studio API key. Four processes:
+Needs **Node.js**, **Python 3.12** and an API key: Google AI Studio (Gemini) or
+OpenRouter. Python 3.12 matters: `torch==2.3.0` in `python-sidecar/requirements.txt` has no
+wheels for Python 3.13+, so `pip install` fails there.
+
+### Install (once)
 
 ```bash
-# 1. vector store
-chroma run --path ./chroma_db --port 8000
+# Python: CLIP sidecar + ChromaDB in one virtual environment
+cd python-sidecar
+python3.12 -m venv venv              # Windows: py -3.12 -m venv venv
+source venv/bin/activate             # Windows: venv\Scripts\activate
+pip install -r requirements.txt chromadb
+cd ..
+
+# Node: backend and frontend
+cd backend && npm install && cd ..
+cd frontend && npm install && cd ..
+
+# API key
+cp backend/.env.example backend/.env # Windows: copy backend\.env.example backend\.env
+```
+
+Put your own key in `backend/.env`: `GEMINI_API_KEY` or `OPENROUTER_API_KEY` (if both are
+set, OpenRouter wins).
+
+### Start (four terminals, each with the venv active for steps 1–2)
+
+```bash
+# 1. vector store (from the repo root)
+chroma run --host 127.0.0.1 --path ./chroma_db --port 8000
 
 # 2. CLIP model (first start loads the model, ~30 s)
-cd python-sidecar && venv\Scripts\activate && uvicorn main:app --port 8001
+cd python-sidecar && uvicorn main:app --port 8001
 
 # 3. backend
 cd backend && npm run dev          # http://localhost:3001
@@ -159,8 +184,22 @@ cd backend && npm run dev          # http://localhost:3001
 cd frontend && npm run dev         # http://localhost:5173
 ```
 
-Copy `backend/.env.example` to `backend/.env` and put your own Gemini key in it. Import
-the catalogue from the admin panel in the UI (XML product feed).
+`--host 127.0.0.1` is needed on Linux: by default Chroma may listen on IPv6 only and the
+backend then reports `chromadb: false` at `http://localhost:3001/api/health`.
+
+### Import the catalogue
+
+In the UI open **Panel administratora** and paste the feed URL
+`https://www.porta.com.pl/product-feed.xml`, or use curl:
+
+```bash
+curl -X POST http://localhost:3001/api/import -H "Content-Type: application/json" \
+  -d '{"feedUrl": "https://www.porta.com.pl/product-feed.xml", "limit": 50}'
+```
+
+`limit` counts interior doors only (entrance doors, handles and frames are skipped before
+the limit is applied). Leave it out to import the whole catalogue; on a CPU-only machine
+that takes a while (about 1 s per product).
 
 Operational notes: `CLAUDE.md`.
 
